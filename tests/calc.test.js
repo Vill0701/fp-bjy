@@ -240,6 +240,37 @@ test("ringkasan tidak cocok dengan rumus PPN ditandai", () => {
   assert.ok(problems(f).some((m) => /PPN di invoice tidak cocok/.test(m)));
 });
 
+test("invoice tanpa PPN (PPN dan DPP \"-\"): DPP Nilai Lain dan PPN dihitung otomatis, faktur 04 dengan tanda PPN 0", () => {
+  const zero = { dpp: 0, ppn: 0, total: 750000 };
+  const f = computeFaktur(invoice([["CNP 75 X 45 X 2MM X 6000MM", 3, "BTG", 250000, 750000]], zero), data);
+  assert.deepEqual(problems(f), []);
+  assert.ok(f.ready);
+  assert.equal(f.vatMode, "zero");
+  assert.equal(f.trxCode, "04");
+  assert.deepEqual(pick(f, "priceSen"), [25000000]);
+  assert.deepEqual(f.totals, { discountSen: 0, taxBaseSen: 75000000, otherTaxBaseSen: 68750000, vatSen: 8250000 });
+  assert.deepEqual(f.compared.map((c) => [c.label, c.diff]), [["DPP", 0]]); // PPN 0 di invoice tidak dibandingkan
+  assert.ok(f.checks.some((c) => c.level === "info" && /tanpa PPN/.test(c.message) && /07/.test(c.message)));
+
+  // Harga tidak dihitung balik dari harga termasuk PPN: angka invoice dipakai apa adanya
+  const odd = computeFaktur(invoice([["SIKU", 3, "BTG", 81081, 243243]], { dpp: 0, ppn: 0, total: 243243 }), data);
+  assert.deepEqual(problems(odd), []);
+  assert.deepEqual([odd.lines[0].unitInclusive, odd.lines[0].priceSen, odd.totals.taxBaseSen], [null, 8108100, 24324300]);
+
+  // Diskon per baris tetap jadi Potongan Harga
+  const disc = computeFaktur(invoice([["CNP", 3, "BTG", 250000, 720000, "10.000"]], { dpp: 0, ppn: 0, total: 720000 }), data);
+  assert.deepEqual(problems(disc), []);
+  assert.deepEqual([disc.lines[0].discountSen, disc.totals.taxBaseSen, disc.totals.vatSen], [3000000, 72000000, 7920000]);
+});
+
+test("PPN 0 tapi Total tidak sama dengan Sub Total tetap ditahan", () => {
+  assert.equal(detectVatMode({ subTotal: 750000, discount: 0, ppn: 0, total: 750000 }, 1), "zero");
+  assert.equal(detectVatMode({ subTotal: 750000, discount: 0, ppn: 0, total: 832500 }, 1), "unknown");
+  assert.equal(detectVatMode({ subTotal: 750000, discount: 0, ppn: 0 }, 1), "unknown"); // Total tidak terbaca
+  const f = computeFaktur(invoice([["A", 1, "BTG", 100000, 100000]], { dpp: 0, ppn: 0, total: 111000 }), data);
+  assert.equal(f.ready, false);
+});
+
 test("diskon total dibagi proporsional dan jumlahnya pas", () => {
   assert.deepEqual(allocate(1000000, [10000000, 5000000, 5000000]), [500000, 250000, 250000]);
   const parts = allocate(100000, [3333300, 3333300, 3333400]);

@@ -130,6 +130,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.error { background: var(--error-bg); color: var(--error); }
+.badge.zero { background: var(--warn-bg); color: var(--warn); } /* invoice tanpa PPN: ubah ke 07 di Coretax */
 button.small { padding: 6px 12px; min-height: 36px; font-size: 0.88rem; }
 .card-tools { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; }
 .card-tools small { min-width: 0; overflow-wrap: anywhere; }
@@ -324,6 +325,7 @@ button.link.line-remove { padding: 2px 0; color: var(--muted); font-weight: 400;
 .recap small.status { font-weight: 700; }
 .recap small.status.warn { color: var(--warn); }
 .recap small.status.error { color: var(--error); }
+.recap small.status.zero { color: var(--warn); }
 .recap tfoot th, .recap tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--line); }
 @media (max-width: 600px) {
   .recap thead { display: none; }

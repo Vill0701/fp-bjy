@@ -81,9 +81,12 @@ function amounts(num, den, s) {
  * Tentukan dari angka PPN di invoice apakah harga barang belum atau sudah termasuk PPN.
  * Belum termasuk: PPN = 12% × 11/12 × dasar = 11% × dasar. Sudah termasuk: PPN = 11/111 × dasar.
  * Dasar = Sub Total − Diskon.
+ * Tanpa PPN ("zero"): PPN di invoice 0 atau "-" dan Total = Dasar. Ini invoice untuk faktur 07 (PPN tidak
+ * dipungut); fakturnya tetap dibuat sebagai 04 dengan DPP Nilai Lain dan PPN dihitung seperti biasa, lalu
+ * kode transaksinya diubah ke 07 di Coretax.
  */
 export function detectVatMode(summary, lineCount, settings = DEFAULT_SETTINGS) {
-  const { subTotal = 0, discount = 0, ppn = 0 } = summary ?? {};
+  const { subTotal = 0, discount = 0, ppn = 0, total = null } = summary ?? {};
   const rateNum = settings.vatRate * settings.otherBaseNum; // 132
   const rateDen = settings.otherBaseDen * 100; // 1200 → 132/1200 = 11%
   const tolerance = Math.max(1, Math.ceil(lineCount / 2)); // selisih pembulatan per baris
@@ -91,6 +94,7 @@ export function detectVatMode(summary, lineCount, settings = DEFAULT_SETTINGS) {
   if (base > 0) {
     if (Math.abs(ppn - (base * rateNum) / rateDen) <= tolerance) return "exclusive";
     if (Math.abs(ppn - (base * rateNum) / (rateDen + rateNum)) <= tolerance) return "inclusive";
+    if (ppn === 0 && total != null && Math.abs(total - base) <= tolerance) return "zero";
   }
   return "unknown";
 }
@@ -203,6 +207,9 @@ export function computeFaktur(invoice, data, settings = {}) {
   const hasDiscount = invoiceDiscount || lineDiscounted.includes(true);
   if (mode === "exclusive") check("ok", "Harga di invoice belum termasuk PPN (PPN = 11% × Sub Total)");
   else if (mode === "inclusive") check("info", "Harga di invoice sudah termasuk PPN");
+  else if (mode === "zero") {
+    check("info", `Invoice tanpa PPN (PPN 0). Faktur dibuat sebagai kode ${s.trxCode} dengan DPP = Sub Total, DPP Nilai Lain = ${s.otherBaseNum}/${s.otherBaseDen} × DPP, dan PPN = ${s.vatRate}% × DPP Nilai Lain. Setelah impor, ubah faktur ini ke kode 07 di Coretax.`);
+  }
   else if (invoice.summary) check("error", "PPN di invoice tidak cocok dengan rumus harga belum maupun sudah termasuk PPN, perlu dicek manual", { summary: "ppn" });
   if (mode === "inclusive" && hasDiscount) check("error", "Invoice dengan harga termasuk PPN dan diskon belum didukung. Buat fakturnya manual.");
   if (invoice.summary) {
@@ -231,7 +238,7 @@ export function computeFaktur(invoice, data, settings = {}) {
       // Jumlah di invoice sudah termasuk PPN
       exact = [BigInt(totalSen) * BigInt(f.den), f.num];
       priceSen = qn ? ratio([totalSen, f.den, qd], [f.num, qn]) : 0;
-    } else if (!discounted && (unitInclusive = inclusiveUnitPrice(l.price, qty, l.total, s)) != null) {
+    } else if (mode !== "zero" && !discounted && (unitInclusive = inclusiveUnitPrice(l.price, qty, l.total, s)) != null) {
       exact = [BigInt(qn) * BigInt(unitInclusive * 100) * BigInt(f.den), BigInt(qd) * BigInt(f.num)];
       priceSen = ratio([unitInclusive * 100, f.den], [f.num]);
     } else {
@@ -297,8 +304,9 @@ export function computeFaktur(invoice, data, settings = {}) {
       ? []
       : [
           ["DPP", totals.taxBaseSen, mode === "inclusive" ? null : sum.subTotal - sum.discount],
-          ["DPP Nilai Lain", totals.otherTaxBaseSen, invoice.summary.dpp ?? null],
-          ["PPN", totals.vatSen, sum.ppn],
+          // Invoice tanpa PPN mencetak "-" untuk DPP dan PPN; angka faktur dihitung sendiri, jadi tidak dibandingkan
+          ["DPP Nilai Lain", totals.otherTaxBaseSen, mode === "zero" ? invoice.summary.dpp || null : invoice.summary.dpp ?? null],
+          ["PPN", totals.vatSen, mode === "zero" ? null : sum.ppn],
         ]
           .filter(([, , want]) => want != null)
           .map(([label, sen, want]) => ({ label, sen, want, diff: Math.round(sen / 100) - want }));
@@ -309,7 +317,7 @@ export function computeFaktur(invoice, data, settings = {}) {
   };
 
   const variants = [variant("template", "Ikuti template Excel", fakturLines)];
-  if (invoice.summary && mode === "exclusive" && lines.length) {
+  if (invoice.summary && (mode === "exclusive" || mode === "zero") && lines.length) {
     const adjustSen = toSen(sum.subTotal - sum.discount) - variants[0].totals.taxBaseSen;
     if (adjustSen && Math.abs(adjustSen) <= roundingSen) {
       const at = fakturLines.reduce((best, l, i) => (l.taxBaseSen > fakturLines[best].taxBaseSen ? i : best), 0);

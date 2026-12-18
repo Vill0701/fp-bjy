@@ -73,6 +73,8 @@ const mask = (digits) => (digits ? `•••• ${String(digits).slice(-4)}` : 
 const toRupiah = (sen) => (sen == null ? null : Math.round(sen / 100)); // total faktur di Coretax dibulatkan ke rupiah
 const isCode = (code) => /^\d{6}$/.test(code);
 const isUnit = (unit) => /^UM\.\d{4}$/.test(unit);
+// Invoice tanpa PPN: faktur dibuat sebagai 04 supaya mudah diimpor, lalu diubah ke 07 di Coretax.
+const ZERO_VAT_NOTE = "Tanpa PPN: ubah ke 07 di Coretax";
 
 function stamp() {
   const d = new Date();
@@ -506,6 +508,7 @@ function invoiceCard(invoice, f) {
     {},
     h("button", { type: "button", class: "icon toggle", "aria-expanded": String(open), "aria-label": `${open ? "Lipat" : "Buka"} ${f.number}`, onclick: () => { state.open[key] = !open; render(); } }, open ? "▾" : "▸"),
     h("div", {}, h("strong", {}, f.number), h("small", {}, `${dateText(f.date)} · ${invoice.buyerName}${open ? "" : ` · ${f.lines.length} baris · PPN ${num(toRupiah(f.totals.vatSen) * 100)}`}`)),
+    f.vatMode === "zero" && h("span", { class: "badge zero", title: ZERO_VAT_NOTE }, "PPN 0 → 07"),
     h("span", { class: `badge ${level}` }, label),
     h("button", { class: "icon", title: "Hapus dari daftar", "aria-label": `Hapus ${f.number} dari daftar`, onclick: () => removeInvoice(f.number) }, "✕"),
   );
@@ -1082,7 +1085,7 @@ function recapRow(f) {
   const { discountSen, taxBaseSen, otherTaxBaseSen, vatSen } = f.totals;
   const [level, label] = statusOf(f);
   const removed = f.removed.length ? `${f.removed.length} baris dihapus` : null;
-  return { number: f.number, date: f.date, buyerName: f.buyerName, discountSen, taxBaseSen, otherTaxBaseSen, vatSen, compared: f.compared, level, label, removed };
+  return { number: f.number, date: f.date, buyerName: f.buyerName, discountSen, taxBaseSen, otherTaxBaseSen, vatSen, compared: f.compared, level, label, removed, zeroVat: f.vatMode === "zero" };
 }
 
 /** Baris rekap dari riwayat; XML yang dibuat sebelum ada rekap tidak punya angka. */
@@ -1094,6 +1097,7 @@ const historyRow = (r) => ({
   taxBaseSen: r.taxBaseSen,
   otherTaxBaseSen: r.otherTaxBaseSen,
   vatSen: r.vatSen,
+  zeroVat: Boolean(r.zeroVat),
 });
 
 /** Jumlah per kolom dari angka yang sudah dibulatkan per faktur, seperti total daftar faktur di Coretax. */
@@ -1137,6 +1141,7 @@ function recapTable(rows, { onPick } = {}) {
               h("small", {}, dateText(r.date)),
               r.level && r.level !== "ok" ? h("small", { class: `status ${r.level}` }, r.label) : null,
               r.removed ? h("small", {}, r.removed) : null,
+              r.zeroVat ? h("small", { class: "status zero" }, ZERO_VAT_NOTE) : null,
             ),
             h("td", { class: "name" }, r.buyerName || "–"),
             RECAP_AMOUNTS.map((col) => amountCell(r, col)),
@@ -1165,10 +1170,11 @@ async function copyRecap(rows) {
   const amount = (sen) => (sen == null ? "" : String(toRupiah(sen)));
   const total = (key) => String(recapTotal(rows, key) ?? "");
   const withDiscount = rows.some((r) => r.discountSen);
+  const withNote = rows.some((r) => r.zeroVat);
   const table = [
-    ["No", "Referensi", "Tanggal", "Nama Pembeli", "Harga Jual", ...(withDiscount ? ["Potongan Harga"] : []), "DPP Nilai Lain", "PPN"],
-    ...rows.map((r, i) => [i + 1, r.number, dateText(r.date), r.buyerName, amount(r.taxBaseSen), ...(withDiscount ? [amount(r.discountSen ?? 0)] : []), amount(r.otherTaxBaseSen), amount(r.vatSen)]),
-    ["", "Total", "", `${rows.length} faktur`, total("taxBaseSen"), ...(withDiscount ? [total("discountSen")] : []), total("otherTaxBaseSen"), total("vatSen")],
+    ["No", "Referensi", "Tanggal", "Nama Pembeli", "Harga Jual", ...(withDiscount ? ["Potongan Harga"] : []), "DPP Nilai Lain", "PPN", ...(withNote ? ["Keterangan"] : [])],
+    ...rows.map((r, i) => [i + 1, r.number, dateText(r.date), r.buyerName, amount(r.taxBaseSen), ...(withDiscount ? [amount(r.discountSen ?? 0)] : []), amount(r.otherTaxBaseSen), amount(r.vatSen), ...(withNote ? [r.zeroVat ? ZERO_VAT_NOTE : ""] : [])]),
+    ["", "Total", "", `${rows.length} faktur`, total("taxBaseSen"), ...(withDiscount ? [total("discountSen")] : []), total("otherTaxBaseSen"), total("vatSen"), ...(withNote ? [""] : [])],
   ];
   // Sel yang diawali = + - @ dijalankan Excel sebagai rumus saat ditempel; diberi tanda kutip supaya tetap teks
   const cell = (c) => {
@@ -1336,13 +1342,16 @@ async function exportXml(share) {
     state.data,
     state.fakturs.map((f) => {
       const { discountSen, taxBaseSen, otherTaxBaseSen, vatSen } = f.totals;
-      return { number: f.number, invoiceDate: f.date, buyer: f.buyerName, exportedAt: at, file: name, batch, discountSen, taxBaseSen, otherTaxBaseSen, vatSen };
+      const entry = { number: f.number, invoiceDate: f.date, buyer: f.buyerName, exportedAt: at, file: name, batch, discountSen, taxBaseSen, otherTaxBaseSen, vatSen };
+      return f.vatMode === "zero" ? { ...entry, zeroVat: true } : entry;
     }),
   );
   D.rememberBuyers(state.data, state.fakturs.map((f, i) => ({ invoice: state.invoices[i], npwp: f.buyer.npwp })));
   save();
   state.lastExport = { numbers: state.invoices.map((i) => i.number), xml, at, file: name };
-  toast(`${name} dibuat (${state.fakturs.length} faktur), isinya sudah dicek ulang. Rekapnya tersimpan di Riwayat.`, "ok");
+  const zero = state.fakturs.filter((f) => f.vatMode === "zero").map((f) => f.number);
+  const zeroNote = zero.length ? ` Ingat: ${zero.join(", ")} tanpa PPN, ubah ke kode 07 di Coretax setelah impor.` : "";
+  toast(`${name} dibuat (${state.fakturs.length} faktur), isinya sudah dicek ulang. Rekapnya tersimpan di Riwayat.${zeroNote}`, "ok");
   render();
 }
 

@@ -22,6 +22,8 @@ Alamat aplikasinya: **https://vill0701.github.io/fp-bjy/**
 
 Sama dengan template Excel: harga jual = harga termasuk PPN ÷ 1,11. Invoice mencetak harga yang sudah dibagi 1,11 dan dibulatkan ke rupiah, jadi harga termasuk PPN dihitung balik dari kolom Harga dan Jumlah (misalnya Harga 81.081 berasal dari 90.000 ÷ 1,11 = 81.081,08). DPP Nilai Lain = 11/12 × DPP, PPN = 12% × DPP Nilai Lain, dibulatkan ke sen. Untuk harga yang bulat, hasilnya sama persis dengan angka invoice.
 
+Invoice tanpa PPN (DPP dan PPN di invoice tertulis "-" atau 0, dan Total sama dengan Sub Total) adalah invoice untuk faktur 07 (PPN tidak dipungut). Karena impor kode 07 lewat XML lebih sulit, fakturnya dibuat sebagai kode 04: DPP = Sub Total (harga di invoice dipakai apa adanya), DPP Nilai Lain = 11/12 × DPP, dan PPN = 12% × DPP Nilai Lain, seperti faktur biasa. Setelah impor, ubah faktur itu ke kode 07 di Coretax. Invoice seperti ini diberi tanda **PPN 0 → 07** di daftar, di Rekap XML, di Riwayat, dan di rekap yang disalin.
+
 Diskon per baris (kolom Disc, mis. 10.000 per batang) masuk ke faktur sebagai Potongan Harga: harga satuan tetap harga sebelum diskon, dan potongan = Qty × Harga − Jumlah. Baris tanpa diskon di invoice yang sama dihitung seperti biasa. Diskon di bawah invoice (DISCOUNT) dibagi ke semua baris menurut Jumlah, tapi belum ada contoh invoicenya, jadi masih diberi peringatan untuk dicek.
 
 ## Data
